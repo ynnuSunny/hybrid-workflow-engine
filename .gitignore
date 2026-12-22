@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Frontend
+node_modules/
+.next/
+
+# Testing
+.pytest_cache/
+.ruff_cache/
+
+# Database
+*.db
+*.sqlite3
