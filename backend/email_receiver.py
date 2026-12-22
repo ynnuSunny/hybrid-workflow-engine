@@ -26,6 +26,26 @@ def connect_imap(
         ) from error
 
 
+def fetch_email_ids(connection, mailbox="INBOX", unread_only=False, limit=10):
+    try:
+        status, _ = connection.select(mailbox, readonly=True)
+        if status != "OK":
+            raise imaplib.IMAP4.error(f"Could not select mailbox: {mailbox}")
+
+        search_criteria = "UNSEEN" if unread_only else "ALL"
+        status, data = connection.uid("SEARCH", None, search_criteria)
+        if status != "OK":
+            raise imaplib.IMAP4.error("Could not search the mailbox")
+    except imaplib.IMAP4.error as error:
+        raise RuntimeError("Could not fetch email UIDs from the mailbox.") from error
+
+    if not data or not data[0]:
+        return []
+
+    uids = [uid.decode("ascii") for uid in data[0].split()]
+    return list(reversed(uids))[:limit]
+
+
 if __name__ == "__main__":
     email_address = input("Email address: ")
     app_password = getpass("App password: ")
@@ -34,8 +54,13 @@ if __name__ == "__main__":
     try:
         connection = connect_imap(email_address, app_password)
         print("IMAP connection successful.")
-    except ConnectionError as error:
-        print(f"IMAP connection failed: {error}")
+        email_ids = fetch_email_ids(connection)
+        print("Latest email UIDs:", email_ids)
+    except (ConnectionError, RuntimeError) as error:
+        print(f"IMAP operation failed: {error}")
     finally:
         if connection is not None:
-            connection.logout()
+            try:
+                connection.logout()
+            except (OSError, imaplib.IMAP4.error):
+                print("Failed to close IMAP connection.")
