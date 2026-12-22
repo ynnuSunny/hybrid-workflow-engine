@@ -1,5 +1,7 @@
 import imaplib
 import ssl
+from email import policy
+from email.parser import BytesParser
 from getpass import getpass
 
 
@@ -46,6 +48,27 @@ def fetch_email_ids(connection, mailbox="INBOX", unread_only=False, limit=10):
     return list(reversed(uids))[:limit]
 
 
+def fetch_email(connection, uid):
+    try:
+        status, data = connection.uid("FETCH", uid, "(BODY.PEEK[])")
+        if status != "OK":
+            raise imaplib.IMAP4.error(f"Could not fetch email UID: {uid}")
+    except imaplib.IMAP4.error as error:
+        raise RuntimeError("Could not fetch the email.") from error
+
+    raw_email = None
+    for response in data or []:
+        if isinstance(response, tuple) and len(response) > 1:
+            if isinstance(response[1], bytes):
+                raw_email = response[1]
+                break
+
+    if raw_email is None:
+        return None
+
+    return BytesParser(policy=policy.default).parsebytes(raw_email)
+
+
 if __name__ == "__main__":
     email_address = input("Email address: ")
     app_password = getpass("App password: ")
@@ -56,6 +79,16 @@ if __name__ == "__main__":
         print("IMAP connection successful.")
         email_ids = fetch_email_ids(connection)
         print("Latest email UIDs:", email_ids)
+        if email_ids:
+            email = fetch_email(connection, email_ids[0])
+            if email is None:
+                print("The latest email could not be found.")
+            else:
+                print("Sender:", email.get("From", "(unknown)"))
+                print("Subject:", email.get("Subject", "(no subject)"))
+                print("Date:", email.get("Date", "(unknown)"))
+        else:
+            print("The mailbox is empty.")
     except (ConnectionError, RuntimeError) as error:
         print(f"IMAP operation failed: {error}")
     finally:
