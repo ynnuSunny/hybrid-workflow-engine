@@ -1,4 +1,5 @@
 import imaplib
+import json
 import ssl
 from email import policy
 from email.parser import BytesParser
@@ -69,6 +70,27 @@ def fetch_email(connection, uid):
     return BytesParser(policy=policy.default).parsebytes(raw_email)
 
 
+def extract_email_data(message):
+    body_part = message.get_body(preferencelist=("plain", "html"))
+    body = ""
+    body_content_type = ""
+
+    if body_part is not None:
+        body = str(body_part.get_content())
+        body_content_type = body_part.get_content_type()
+
+    return {
+        "sender": str(message.get("From", "")),
+        "recipient": str(message.get("To", "")),
+        "subject": str(message.get("Subject", "")),
+        "date": str(message.get("Date", "")),
+        "message_id": str(message.get("Message-ID", "")),
+        "body": body,
+        "body_content_type": body_content_type,
+        "has_attachments": any(message.iter_attachments()),
+    }
+
+
 if __name__ == "__main__":
     email_address = input("Email address: ")
     app_password = getpass("App password: ")
@@ -84,9 +106,8 @@ if __name__ == "__main__":
             if email is None:
                 print("The latest email could not be found.")
             else:
-                print("Sender:", email.get("From", "(unknown)"))
-                print("Subject:", email.get("Subject", "(no subject)"))
-                print("Date:", email.get("Date", "(unknown)"))
+                email_data = extract_email_data(email)
+                print(json.dumps(email_data, indent=2))
         else:
             print("The mailbox is empty.")
     except (ConnectionError, RuntimeError) as error:
