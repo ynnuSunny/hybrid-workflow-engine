@@ -1,9 +1,11 @@
 import imaplib
 import json
+import re
 import ssl
 from email import policy
 from email.parser import BytesParser
 from getpass import getpass
+from pathlib import Path
 
 
 def connect_imap(
@@ -91,6 +93,90 @@ def extract_email_data(message):
     }
 
 
+def download_attachments(message, output_dir):
+    output_path = Path(output_dir)
+
+    try:
+        output_path.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise RuntimeError("Could not create the attachment directory.") from error
+
+    saved_attachments = []
+    max_size = 25 * 1024 * 1024
+    reserved_names = {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        "COM1",
+        "COM2",
+        "COM3",
+        "COM4",
+        "COM5",
+        "COM6",
+        "COM7",
+        "COM8",
+        "COM9",
+        "LPT1",
+        "LPT2",
+        "LPT3",
+        "LPT4",
+        "LPT5",
+        "LPT6",
+        "LPT7",
+        "LPT8",
+        "LPT9",
+    }
+
+    for index, attachment in enumerate(message.iter_attachments(), start=1):
+        original_filename = attachment.get_filename() or ""
+        safe_filename = re.sub(
+            r'[<>:"/\\|?*\x00-\x1f]',
+            "_",
+            original_filename,
+        ).strip(" .")
+
+        if not safe_filename:
+            safe_filename = f"attachment_{index}"
+
+        if Path(safe_filename).stem.upper() in reserved_names:
+            safe_filename = f"_{safe_filename}"
+
+        content = attachment.get_payload(decode=True)
+        if content is None:
+            continue
+
+        if len(content) > max_size:
+            continue
+
+        candidate = output_path / safe_filename
+        counter = 1
+        while candidate.exists():
+            candidate = output_path / (
+                f"{Path(safe_filename).stem}_{counter}{Path(safe_filename).suffix}"
+            )
+            counter += 1
+
+        try:
+            candidate.write_bytes(content)
+        except OSError as error:
+            raise RuntimeError(
+                f"Could not save attachment: {safe_filename}"
+            ) from error
+
+        saved_attachments.append(
+            {
+                "original_filename": original_filename,
+                "saved_filename": candidate.name,
+                "content_type": attachment.get_content_type(),
+                "size_bytes": len(content),
+                "file_path": str(candidate),
+            }
+        )
+
+    return saved_attachments
+
+
 if __name__ == "__main__":
     email_address = input("Email address: ")
     app_password = getpass("App password: ")
@@ -108,6 +194,9 @@ if __name__ == "__main__":
             else:
                 email_data = extract_email_data(email)
                 print(json.dumps(email_data, indent=2))
+                attachment_dir = f"backend/attachments/{email_ids[0]}"
+                attachments = download_attachments(email, attachment_dir)
+                print(json.dumps(attachments, indent=2))
         else:
             print("The mailbox is empty.")
     except (ConnectionError, RuntimeError) as error:
