@@ -33,6 +33,7 @@ class EmailListener:
         self._connection_lock = threading.Lock()
         self._connection = None
         self._thread = None
+        self._state = "stopped"
 
     def start(self):
         with self._state_lock:
@@ -40,16 +41,19 @@ class EmailListener:
                 return False
 
             self._stop_event.clear()
+            self._state = "connecting"
             self._thread = threading.Thread(
                 target=self._run,
                 name="hae-email-listener",
                 daemon=True,
             )
             self._thread.start()
+            print("Listener started.")
             return True
 
     def stop(self):
         self._stop_event.set()
+        self._set_state("stopped")
         with self._connection_lock:
             connection = self._connection
 
@@ -68,6 +72,21 @@ class EmailListener:
     def is_running(self):
         with self._state_lock:
             return self._thread is not None and self._thread.is_alive()
+
+    def get_status(self):
+        with self._state_lock:
+            thread = self._thread
+            state = self._state
+        return {
+            "email_address": self.email_address,
+            "mailbox": self.mailbox,
+            "state": state,
+            "is_running": thread is not None and thread.is_alive(),
+        }
+
+    def _set_state(self, state):
+        with self._state_lock:
+            self._state = state
 
     def _set_connection(self, connection):
         with self._connection_lock:
@@ -112,6 +131,7 @@ class EmailListener:
                 connection = None
 
                 try:
+                    self._set_state("connecting")
                     connection = connect_imap(self.email_address, self.app_password)
                     self._set_connection(connection)
 
@@ -121,6 +141,7 @@ class EmailListener:
 
                     connection.select(self.mailbox, readonly=True)
                     self._run_sync(connection, baseline_only=True)
+                    self._set_state("listening")
 
                     while not self._stop_event.is_set():
                         new_mail_notified = False
@@ -144,6 +165,7 @@ class EmailListener:
                 ):
                     if self._stop_event.is_set():
                         break
+                    self._set_state("reconnecting")
                     print("Connection error; reconnecting.")
                     had_connection_error = True
                     self._stop_event.wait(5)
@@ -154,7 +176,11 @@ class EmailListener:
                             connection.logout()
                         except (OSError, imaplib.IMAP4.error):
                             pass
+        except Exception:
+            self._set_state("failed")
         finally:
+            if self._stop_event.is_set():
+                self._set_state("stopped")
             print("Listener stopped.")
 
 

@@ -3,12 +3,14 @@ import sqlite3
 from fastapi import APIRouter, HTTPException, Query
 
 try:
+    from .manager import listener_manager
     from .repository import get_emails
-    from .schemas import EmailFetchRequest
+    from .schemas import EmailFetchRequest, ListenerStartRequest
     from .sync import sync_emails
 except ImportError:
+    from modules.email_receiver.manager import listener_manager
     from modules.email_receiver.repository import get_emails
-    from modules.email_receiver.schemas import EmailFetchRequest
+    from modules.email_receiver.schemas import EmailFetchRequest, ListenerStartRequest
     from modules.email_receiver.sync import sync_emails
 
 
@@ -57,3 +59,28 @@ def get_inbox(limit: int = Query(default=20, ge=1, le=100)):
             status_code=500,
             detail="Unable to retrieve stored emails.",
         ) from error
+
+
+@router.post("/api/email/listener/start")
+def start_email_listener(request: ListenerStartRequest):
+    return listener_manager.start_listener(
+        request.email_address,
+        request.app_password.get_secret_value(),
+        mailbox=request.mailbox,
+    )
+
+
+@router.post("/api/email/listener/stop")
+def stop_email_listener(
+    email_address: str = Query(...),
+    mailbox: str = Query(default="INBOX"),
+):
+    return listener_manager.stop_listener(email_address, mailbox)
+
+
+@router.get("/api/email/listener/status")
+def get_email_listener_status(
+    email_address: str = Query(...),
+    mailbox: str = Query(default="INBOX"),
+):
+    return listener_manager.get_status(email_address, mailbox)
