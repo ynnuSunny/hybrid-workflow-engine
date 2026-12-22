@@ -149,23 +149,23 @@ def download_attachments(message, output_dir):
         if len(content) > max_size:
             continue
 
-        candidate = output_path / safe_filename
-        counter = 1
-        while candidate.exists():
-            candidate = output_path / (
-                f"{Path(safe_filename).stem}_{counter}{Path(safe_filename).suffix}"
-            )
-            counter += 1
+        stable_filename = f"{index}_{safe_filename}"
+        candidate = output_path / stable_filename
 
-        try:
-            candidate.write_bytes(content)
-        except OSError as error:
-            raise RuntimeError(
-                f"Could not save attachment: {safe_filename}"
-            ) from error
+        if candidate.exists() and not candidate.is_file():
+            raise RuntimeError(f"Attachment path is not a file: {stable_filename}")
+
+        if not candidate.exists():
+            try:
+                candidate.write_bytes(content)
+            except OSError as error:
+                raise RuntimeError(
+                    f"Could not save attachment: {stable_filename}"
+                ) from error
 
         saved_attachments.append(
             {
+                "part_index": index,
                 "original_filename": original_filename,
                 "saved_filename": candidate.name,
                 "content_type": attachment.get_content_type(),
