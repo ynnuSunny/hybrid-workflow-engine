@@ -60,6 +60,19 @@ def init_db():
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sync_checkpoints (
+                id INTEGER PRIMARY KEY,
+                account_email TEXT NOT NULL,
+                mailbox TEXT NOT NULL,
+                uid_validity INTEGER NOT NULL,
+                last_uid TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (account_email, mailbox)
+            )
+            """
+        )
         connection.commit()
     except sqlite3.Error:
         connection.rollback()
@@ -130,6 +143,51 @@ def get_email_record(account_email, mailbox, uid_validity, uid):
             (account_email, mailbox, uid_validity, uid),
         ).fetchone()
         return dict(row) if row is not None else None
+    finally:
+        connection.close()
+
+
+def get_sync_checkpoint(account_email, mailbox):
+    connection = get_connection()
+    connection.row_factory = sqlite3.Row
+
+    try:
+        row = connection.execute(
+            """
+            SELECT account_email, mailbox, uid_validity, last_uid
+            FROM sync_checkpoints
+            WHERE account_email = ? AND mailbox = ?
+            """,
+            (account_email, mailbox),
+        ).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        connection.close()
+
+
+def save_sync_checkpoint(account_email, mailbox, uid_validity, last_uid):
+    connection = get_connection()
+
+    try:
+        connection.execute(
+            """
+            INSERT INTO sync_checkpoints (
+                account_email,
+                mailbox,
+                uid_validity,
+                last_uid
+            ) VALUES (?, ?, ?, ?)
+            ON CONFLICT(account_email, mailbox) DO UPDATE SET
+                uid_validity = excluded.uid_validity,
+                last_uid = excluded.last_uid,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (account_email, mailbox, uid_validity, str(last_uid)),
+        )
+        connection.commit()
+    except sqlite3.Error:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
